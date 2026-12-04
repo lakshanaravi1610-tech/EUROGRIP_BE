@@ -7,9 +7,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -28,27 +26,19 @@ public class SecurityConfig {
                 .authenticationManager(authenticationManager)
                 .securityContext(context -> context.securityContextRepository(securityContextRepository))
                 .authorizeHttpRequests(authorize -> authorize
-                        .requestMatchers("/", "/login", "/auth/request-otp", "/auth/verify-otp",
-                                "/assets/**", "/service-worker.js", "/manifest.webmanifest",
-                                "/offline.html", "/error").permitAll()
+                        .requestMatchers("/api/auth/csrf", "/api/auth/request-otp",
+                                "/api/auth/verify-otp", "/error").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/vault/**").hasRole("MECHANIC")
                         .requestMatchers("/api/**").hasAnyRole("ADMIN", "MECHANIC")
-                        .requestMatchers("/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/mechanic/vault/**").hasRole("MECHANIC")
-                        .requestMatchers("/mechanic/**").hasAnyRole("ADMIN", "MECHANIC")
-                        .anyRequest().authenticated())
+                        .anyRequest().denyAll())
                 .formLogin(AbstractHttpConfigurer::disable)
+                // Sign-out is POST /api/auth/logout.
+                .logout(AbstractHttpConfigurer::disable)
+                .requestCache(AbstractHttpConfigurer::disable)
                 .exceptionHandling(errors -> errors
-                        .authenticationEntryPoint((request, response, exception) -> {
-                            if (request.getRequestURI().startsWith(request.getContextPath() + "/api/")) {
-                                response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
-                            } else {
-                                new LoginUrlAuthenticationEntryPoint("/login")
-                                        .commence(request, response, exception);
-                            }
-                        }))
-                .logout(Customizer.withDefaults())
+                        .authenticationEntryPoint((request, response, exception) ->
+                                response.sendError(HttpServletResponse.SC_UNAUTHORIZED)))
                 .build();
     }
 

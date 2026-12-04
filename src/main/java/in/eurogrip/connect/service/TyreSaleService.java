@@ -4,9 +4,11 @@ import in.eurogrip.connect.dto.CreateSaleRequest;
 import in.eurogrip.connect.dto.SaleSummary;
 import in.eurogrip.connect.dto.TyreSaleResponse;
 import in.eurogrip.connect.entity.ShopUser;
+import in.eurogrip.connect.entity.TyreOrderStatus;
 import in.eurogrip.connect.entity.TyreProduct;
 import in.eurogrip.connect.entity.TyreSale;
 import in.eurogrip.connect.repository.ShopUserRepository;
+import in.eurogrip.connect.repository.TyreOrderRepository;
 import in.eurogrip.connect.repository.TyreProductRepository;
 import in.eurogrip.connect.repository.TyreSaleRepository;
 import in.eurogrip.connect.security.ShopPrincipal;
@@ -26,16 +28,19 @@ public class TyreSaleService {
     private static final int POINTS_PER_TYRE = 10;
 
     private final TyreSaleRepository sales;
+    private final TyreOrderRepository orders;
     private final TyreProductRepository products;
     private final ShopUserRepository users;
     private final RlsContextService rlsContext;
 
     public TyreSaleService(
             TyreSaleRepository sales,
+            TyreOrderRepository orders,
             TyreProductRepository products,
             ShopUserRepository users,
             RlsContextService rlsContext) {
         this.sales = sales;
+        this.orders = orders;
         this.products = products;
         this.users = users;
         this.rlsContext = rlsContext;
@@ -55,11 +60,16 @@ public class TyreSaleService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Check the sale details and try again.");
         }
         validateOfflineIdentity(request.getClientRequestId(), request.getClientOwnerId());
+        SaleCustomer customer = SaleCustomer.of(
+                request.getCustomerName(), request.getCustomerPhone(), request.getVehicleNumber());
         ShopPrincipal principal = rlsContext.setCurrentUserContext("MECHANIC", "ADMIN");
+        if (request.getClientRequestId() != null && !principal.userId().equals(request.getClientOwnerId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This offline sale belongs to another shop.");
+        }
+        // Held until commit, so two sales from one shop cannot both claim the same delivered tyres.
+        ShopUser owner = users.findByIdForUpdate(principal.userId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Shop account not found."));
         if (request.getClientRequestId() != null) {
-            if (!principal.userId().equals(request.getClientOwnerId())) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This offline sale belongs to another shop.");
-            }
             var existing = sales.findByOwner_IdAndOfflineRequestId(
                     principal.userId(), request.getClientRequestId());
             if (existing.isPresent()) {
@@ -69,12 +79,12 @@ public class TyreSaleService {
         TyreProduct product = products.findById(request.getProductId())
                 .filter(TyreProduct::isActive)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tyre product not found."));
-        ShopUser owner = users.getReferenceById(principal.userId());
         int quantity = request.getQuantity();
-        int points = Math.multiplyExact(quantity, POINTS_PER_TYRE);
+        int points = pointsEligibleUnits(principal.userId(), request.getProductId(), quantity) * POINTS_PER_TYRE;
         TyreSale sale = new TyreSale(
                 owner, product, quantity, request.getSellingPrice(), request.getSoldAt(), points);
         sale.setOfflineRequestId(request.getClientRequestId());
+        sale.setCustomer(customer.name(), customer.phone(), customer.vehicle());
         return TyreSaleResponse.from(sales.save(sale));
     }
 
@@ -96,6 +106,17 @@ public class TyreSaleService {
                 quantity == null ? 0 : quantity,
                 profit == null ? BigDecimal.ZERO : profit,
                 points == null ? 0 : points);
+    }
+
+    /*
+     * Sales are self-reported, so only tyres the shop received through a delivered Eurogrip order
+     * earn points, and each delivered tyre earns them once. Other sales are recorded without points.
+     */
+    private int pointsEligibleUnits(UUID ownerId, UUID productId, int quantity) {
+        Long delivered = orders.sumUnitsByOwnerProductAndStatus(ownerId, productId, TyreOrderStatus.DELIVERED);
+        Long points = sales.sumPointsByOwnerAndProduct(ownerId, productId);
+        long unclaimed = (delivered == null ? 0 : delivered) - (points == null ? 0 : points) / POINTS_PER_TYRE;
+        return (int) Math.max(0, Math.min(quantity, unclaimed));
     }
 
     private static void validateOfflineIdentity(UUID requestId, UUID ownerId) {

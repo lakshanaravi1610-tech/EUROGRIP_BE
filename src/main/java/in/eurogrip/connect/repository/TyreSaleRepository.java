@@ -2,6 +2,7 @@ package in.eurogrip.connect.repository;
 
 import in.eurogrip.connect.entity.TyreSale;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -18,6 +19,11 @@ public interface TyreSaleRepository extends JpaRepository<TyreSale, UUID> {
 
     long countByOwner_Id(UUID ownerId);
 
+    @Query("select sale from TyreSale sale where sale.owner.id = :ownerId "
+            + "and (sale.customerPhone is not null or sale.vehicleNumber is not null) "
+            + "order by sale.soldAt desc, sale.createdAt desc")
+    List<TyreSale> findIdentifiedCustomerSales(@Param("ownerId") UUID ownerId);
+
     @Query("select sum(sale.quantity) from TyreSale sale where sale.owner.id = :ownerId")
     Long sumQuantityByOwner(@Param("ownerId") UUID ownerId);
 
@@ -26,4 +32,8 @@ public interface TyreSaleRepository extends JpaRepository<TyreSale, UUID> {
 
     @Query("select sum(sale.pointsAwarded) from TyreSale sale where sale.owner.id = :ownerId")
     Long sumPointsByOwner(@Param("ownerId") UUID ownerId);
+
+    @Query("select sum(sale.pointsAwarded) from TyreSale sale "
+            + "where sale.owner.id = :ownerId and sale.product.id = :productId")
+    Long sumPointsByOwnerAndProduct(@Param("ownerId") UUID ownerId, @Param("productId") UUID productId);
 }

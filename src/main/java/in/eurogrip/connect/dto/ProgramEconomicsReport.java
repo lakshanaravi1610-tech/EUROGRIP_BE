@@ -4,7 +4,6 @@ import in.eurogrip.connect.entity.ProgramEconomics;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
-import java.util.stream.Collectors;
 
 public record ProgramEconomicsReport(
         BigDecimal businessUnitRevenue,
@@ -44,17 +43,5 @@ public record ProgramEconomicsReport(
                 budget.subtract(spent),
                 utilization,
                 allocations);
-    }
-
-    public String plannedSeries() {
-        return allocations.stream()
-                .map(allocation -> allocation.plannedAmount().toPlainString())
-                .collect(Collectors.joining(","));
-    }
-
-    public String actualSeries() {
-        return allocations.stream()
-                .map(allocation -> allocation.actualSpend().toPlainString())
-                .collect(Collectors.joining(","));
     }
 }

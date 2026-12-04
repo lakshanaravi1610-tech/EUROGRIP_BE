@@ -64,6 +64,15 @@ public class TyreSale {
     @Column(name = "offline_request_id", updatable = false)
     private UUID offlineRequestId;
 
+    @Column(name = "customer_name", length = 80)
+    private String customerName;
+
+    @Column(name = "customer_phone", length = 20)
+    private String customerPhone;
+
+    @Column(name = "vehicle_number", length = 12)
+    private String vehicleNumber;
+
     protected TyreSale() {
     }
 
@@ -136,6 +145,24 @@ public class TyreSale {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public void setCustomer(String name, String phone, String vehicle) {
+        this.customerName = name;
+        this.customerPhone = phone;
+        this.vehicleNumber = vehicle;
+    }
+
+    public String getCustomerName() {
+        return customerName;
+    }
+
+    public String getCustomerPhone() {
+        return customerPhone;
+    }
+
+    public String getVehicleNumber() {
+        return vehicleNumber;
     }
 
     public UUID getOfflineRequestId() {

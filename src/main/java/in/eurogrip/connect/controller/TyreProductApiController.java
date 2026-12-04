@@ -1,5 +1,6 @@
 package in.eurogrip.connect.controller;
 
+import in.eurogrip.connect.dto.AdminTyreResponse;
 import in.eurogrip.connect.dto.TyreProductForm;
 import in.eurogrip.connect.dto.TyreProductResponse;
 import in.eurogrip.connect.service.TyreProductService;
@@ -35,6 +36,16 @@ public class TyreProductApiController {
             @RequestParam(defaultValue = "") String q,
             @PageableDefault(size = 20, sort = "model") Pageable pageable) {
         return productService.findAvailable(q, pageable).map(TyreProductResponse::from);
+    }
+
+    @GetMapping("/admin/tyres")
+    public Page<AdminTyreResponse> inventory(@PageableDefault(size = 50, sort = "model") Pageable pageable) {
+        return productService.findAllForAdmin(pageable).map(AdminTyreResponse::from);
+    }
+
+    @GetMapping("/admin/tyres/{id}")
+    public AdminTyreResponse tyre(@PathVariable UUID id) {
+        return AdminTyreResponse.from(productService.findForAdmin(id));
     }
 
     @PostMapping("/admin/tyres")

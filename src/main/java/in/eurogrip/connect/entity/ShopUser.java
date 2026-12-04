@@ -11,9 +11,11 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
+import org.hibernate.annotations.BatchSize;
 
 @Entity
 @Table(name = "app_users")
+@BatchSize(size = 20)
 public class ShopUser {
 
     @Id

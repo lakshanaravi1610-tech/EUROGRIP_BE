@@ -30,6 +30,35 @@ public class CreateSaleRequest {
     private UUID clientRequestId;
     private UUID clientOwnerId;
 
+    // Optional details of the rider; the service checks and tidies them.
+    private String customerName;
+    private String customerPhone;
+    private String vehicleNumber;
+
+    public String getCustomerName() {
+        return customerName;
+    }
+
+    public void setCustomerName(String customerName) {
+        this.customerName = customerName;
+    }
+
+    public String getCustomerPhone() {
+        return customerPhone;
+    }
+
+    public void setCustomerPhone(String customerPhone) {
+        this.customerPhone = customerPhone;
+    }
+
+    public String getVehicleNumber() {
+        return vehicleNumber;
+    }
+
+    public void setVehicleNumber(String vehicleNumber) {
+        this.vehicleNumber = vehicleNumber;
+    }
+
     public UUID getProductId() {
         return productId;
     }

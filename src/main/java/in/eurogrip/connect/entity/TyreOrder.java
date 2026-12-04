@@ -31,7 +31,6 @@ public class TyreOrder {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "owner_user_id", nullable = false)
-    @BatchSize(size = 20)
     private ShopUser owner;
 
     @Enumerated(EnumType.STRING)

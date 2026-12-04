@@ -16,7 +16,10 @@ public record TyreSaleResponse(
         BigDecimal sellingPrice,
         BigDecimal profit,
         int pointsAwarded,
-        LocalDate soldAt) {
+        LocalDate soldAt,
+        String customerName,
+        String customerPhone,
+        String vehicleNumber) {
 
     public static TyreSaleResponse from(TyreSale sale) {
         return new TyreSaleResponse(
@@ -30,6 +33,9 @@ public record TyreSaleResponse(
                 sale.getSellingPrice(),
                 sale.getProfit(),
                 sale.getPointsAwarded(),
-                sale.getSoldAt());
+                sale.getSoldAt(),
+                sale.getCustomerName(),
+                sale.getCustomerPhone(),
+                sale.getVehicleNumber());
     }
 }

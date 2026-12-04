@@ -28,10 +28,11 @@ public class ShopProfileService {
     }
 
     @Transactional
-    public void updateProfileForCurrentMechanic(ShopProfileForm form) {
+    public ShopProfileForm updateProfileForCurrentMechanic(ShopProfileForm form) {
         ShopPrincipal principal = rlsContext.setCurrentUserContext("MECHANIC");
         Shop shop = findOrCreateProfile(principal);
         shop.updateProfile(form.getName(), form.getCity(), form.getState());
+        return ShopProfileForm.from(shop);
     }
 
     private Shop findOrCreateProfile(ShopPrincipal principal) {

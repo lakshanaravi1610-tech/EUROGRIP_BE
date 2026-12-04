@@ -30,8 +30,4 @@ public record TyreOrderResponse(
                 order.getCreatedAt(),
                 order.getItems().stream().map(OrderItemResponse::from).toList());
     }
-
-    public boolean hasDiscount() {
-        return discountAmount.signum() > 0;
-    }
 }

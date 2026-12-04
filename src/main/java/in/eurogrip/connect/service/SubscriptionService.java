@@ -1,5 +1,7 @@
 package in.eurogrip.connect.service;
 
+import in.eurogrip.connect.dto.AdminSubscriptionResponse;
+import in.eurogrip.connect.dto.SubscriptionOverview;
 import in.eurogrip.connect.entity.PremiumPlan;
 import in.eurogrip.connect.entity.ShopSubscription;
 import in.eurogrip.connect.entity.ShopUser;
@@ -40,17 +42,18 @@ public class SubscriptionService {
     }
 
     @Transactional(readOnly = true)
-    public SubscriptionStatus statusForCurrentMechanic() {
+    public SubscriptionOverview overviewForCurrentMechanic() {
         ShopPrincipal principal = rlsContext.setCurrentUserContext("MECHANIC");
-        return subscriptions.findByOwner_Id(principal.userId())
+        SubscriptionStatus status = subscriptions.findByOwner_Id(principal.userId())
                 .map(ShopSubscription::getStatus)
                 .orElse(SubscriptionStatus.INACTIVE);
+        return new SubscriptionOverview(status, premiumPlan().getDiscountPercent());
     }
 
     @Transactional(readOnly = true)
-    public PremiumPlan premiumPlanForCurrentMechanic() {
-        rlsContext.setCurrentUserContext("MECHANIC");
-        return premiumPlan();
+    public Page<AdminSubscriptionResponse> subscriptionResponsesForAdmin(Pageable pageable) {
+        rlsContext.setCurrentUserContext("ADMIN");
+        return subscriptions.findAll(pageable).map(AdminSubscriptionResponse::from);
     }
 
     @Transactional(readOnly = true)
@@ -85,12 +88,6 @@ public class SubscriptionService {
     public PremiumPlan premiumPlanForAdmin() {
         rlsContext.setCurrentUserContext("ADMIN");
         return premiumPlan();
-    }
-
-    @Transactional(readOnly = true)
-    public Page<ShopSubscription> subscriptionsForAdmin(Pageable pageable) {
-        rlsContext.setCurrentUserContext("ADMIN");
-        return subscriptions.findAll(pageable);
     }
 
     @Transactional

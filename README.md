@@ -1,14 +1,8 @@
-# Eurogrip Connect
+# Eurogrip Connect: backend
 
-Eurogrip Connect is a mobile-first B2B Progressive Web App connecting Eurogrip with independent mechanic and puncture shops across India. It uses Java 17, Spring Boot, Thymeleaf, PostgreSQL, and a small vanilla-JavaScript offline client. Node.js and npm are not required.
+JSON API for Eurogrip Connect, a mobile-first app connecting Eurogrip with independent mechanic and puncture shops across India. Java 17, Spring Boot 3.3.5, PostgreSQL, Flyway. It is a **working demo**: read [Before real use](#before-real-use) first.
 
-## Features
-
-- Separate mechanic and Eurogrip admin roles with phone OTP sign-in.
-- Mechanic dashboard, tyre catalogue, orders, sales, subscriptions, leaderboard, rewards, referrals, and Cloud Vault.
-- Admin analytics, inventory, order and subscription management, rewards, and program economics.
-- Installable PWA with offline sales/order queueing and later synchronization.
-- English, Hindi, and Tamil UI and voice assistance.
+The web app that uses this API is in [EUROGRIP_FE](https://github.com/lakshanaravi1610-tech/EUROGRIP_FE).
 
 ## Requirements
 
@@ -18,27 +12,60 @@ Eurogrip Connect is a mobile-first B2B Progressive Web App connecting Eurogrip w
 
 ## Run locally
 
-Create a PostgreSQL database named `eurogrip_connect`, then set the connection variables in the terminal running the app:
+Create a PostgreSQL database named `eurogrip_connect`, then:
 
 ```powershell
 $env:DATABASE_URL = "jdbc:postgresql://localhost:5432/eurogrip_connect"
 $env:DATABASE_USERNAME = "postgres"
 $env:DATABASE_PASSWORD = "<your-database-password>"
 $env:EUROGRIP_ADMIN_PHONES = "+919876543210"
-```
-
-`EUROGRIP_ADMIN_PHONES` accepts a comma-separated list of admin phone numbers. If Supabase Auth is not configured, development OTP is `123456`.
-
-Run tests and start the application:
-
-```powershell
-mvn test
 mvn spring-boot:run
 ```
 
-Open [http://localhost:8080/login](http://localhost:8080/login). Choose the mechanic or admin role on the login page; role access is enforced by Spring Security.
+The API runs on port 8080 (set `SERVER_PORT` to change it) and Flyway migrates the database on startup. `EUROGRIP_ADMIN_PHONES` accepts a comma-separated list. If Supabase Auth is not configured, the development OTP is `123456`.
 
-Database migrations run automatically through Flyway. Configure `SUPABASE_URL` and `SUPABASE_ANON_KEY` to use Supabase phone authentication. For Cloud Vault document uploads, also configure `SUPABASE_STORAGE_BUCKET` and `SUPABASE_SERVICE_ROLE_KEY`, and create a private Storage bucket. Never expose the service-role key to the browser or commit credentials. See [Cloud Vault setup](docs/cloud-vault-setup.md).
+To use Supabase phone authentication, set both `SUPABASE_URL` and `SUPABASE_ANON_KEY`. For document uploads, also see [Cloud Vault setup](docs/cloud-vault-setup.md). Never expose the service-role key to the browser or commit credentials.
+
+## Test and package
+
+```powershell
+mvn test
+mvn package
+java -jar target/eurogrip-connect-0.1.0-SNAPSHOT.jar
+```
+
+## Deploying
+
+- Set the variables above on the host. `DATABASE_URL` must start with `jdbc:postgresql://`.
+- Set `TZ=Asia/Kolkata`. Dates use the server time zone.
+- The frontend must reach this API under `/api` on its own address (the host forwards the requests), over HTTPS.
+- Sessions are held in memory, so a restart signs everyone out.
+
+## API
+
+All endpoints are under `/api` and use the session cookie. Unsafe requests need a CSRF token from `GET /api/auth/csrf`.
+
+| Area | Endpoints |
+| --- | --- |
+| Sign-in | `/auth/csrf`, `/auth/request-otp`, `/auth/verify-otp`, `/auth/me`, `/auth/logout` |
+| Shop | `/tyres`, `/sales`, `/sales/summary`, `/customers`, `/orders`, `/orders/{id}`, `/shop-profile`, `/subscription`, `/subscription/request` |
+| Rewards and community | `/rewards`, `/rewards/balance`, `/rewards/{id}/redemptions`, `/reward-redemptions`, `/leaderboard`, `/referrals/me` |
+| Cloud Vault | `/vault/status`, `/vault/documents`, `/vault/documents/{id}` |
+| Admin | `/admin/analytics`, `/admin/tyres`, `/admin/orders`, `/admin/rewards`, `/admin/reward-redemptions`, `/admin/subscriptions`, `/admin/subscriptions/plan`, `/admin/economics` |
+
+Keep business logic and role checks in the services; controllers stay thin. Do not edit existing Flyway migrations; add new ones.
+
+## Before real use
+
+These gaps are known and not yet fixed:
+
+1. With Supabase unset, `123456` signs in any number, including admins. Do not expose such a server with real data.
+2. Real OTP may fail: the app compares the `+91…` number with the phone Supabase returns, which is reportedly stored without `+`. Not verified.
+3. Row-level security is likely bypassed: there is no `app_users` insert or update policy and no `FORCE ROW LEVEL SECURITY`.
+4. Removing a number from `EUROGRIP_ADMIN_PHONES` does not demote the account.
+5. Orders cannot be cancelled to release reserved stock.
+
+Sales are self-reported: points are capped by delivered orders, but the sale is not proven.
 
 ## Documentation
 
