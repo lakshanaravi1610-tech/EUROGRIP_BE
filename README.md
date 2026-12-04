@@ -38,7 +38,7 @@ java -jar target/eurogrip-connect-0.1.0-SNAPSHOT.jar
 
 The `Dockerfile` builds and runs the API on hosts such as [Render](https://render.com/docs/docker). Docker is not needed to run it locally. The image listens on `PORT` (or `SERVER_PORT`, default 8080) and uses Indian time, because sales dates follow the server time zone.
 
-- Set `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` and `EUROGRIP_ADMIN_PHONES` on the host. `DATABASE_URL` must start with `jdbc:postgresql://`.
+- Set `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` and `EUROGRIP_ADMIN_PHONES` on the host. `DATABASE_URL` may be the address exactly as the host gives it (`postgresql://user:password@host/database`), which also supplies the user and password, or a `jdbc:postgresql://` address with the other two set.
 - The frontend must reach this API under `/api` on its own address (the host forwards the requests), over HTTPS.
 - Sessions are held in memory, so a restart signs everyone out.
 
