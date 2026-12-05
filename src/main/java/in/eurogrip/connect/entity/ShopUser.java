@@ -25,6 +25,9 @@ public class ShopUser {
     @Column(name = "phone_number", nullable = false, unique = true, length = 20)
     private String phoneNumber;
 
+    @Column(name = "password_hash", length = 100)
+    private String passwordHash;
+
     @Column(name = "referral_code", nullable = false, unique = true, length = 32)
     private String referralCode;
 
@@ -65,6 +68,14 @@ public class ShopUser {
 
     public String getPhoneNumber() {
         return phoneNumber;
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    public void setPasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
     }
 
     public String getReferralCode() {

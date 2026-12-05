@@ -1,26 +1,21 @@
 package in.eurogrip.connect.controller;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import in.eurogrip.connect.dto.ApiError;
+import in.eurogrip.connect.entity.ShopUser;
 import in.eurogrip.connect.entity.UserRole;
-import in.eurogrip.connect.security.LoginRoleMismatchException;
-import in.eurogrip.connect.security.OtpAuthenticationException;
-import in.eurogrip.connect.security.PhoneOtpAuthenticationToken;
-import in.eurogrip.connect.security.ShopPrincipal;
-import in.eurogrip.connect.service.PhoneOtpService;
+import in.eurogrip.connect.security.PasswordAuthenticationProvider;
+import in.eurogrip.connect.security.TooManyAttemptsException;
+import in.eurogrip.connect.service.AccountService;
 import in.eurogrip.connect.service.ShopReferralService;
 import java.util.List;
-import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,13 +23,13 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.SecurityContextRepository;
@@ -42,11 +37,12 @@ import org.springframework.security.web.context.SecurityContextRepository;
 @ExtendWith(MockitoExtension.class)
 class AuthApiControllerTest {
 
-    private static final String PHONE = "+919876543210";
+    private static final String PHONE = "+919000000001";
+    private static final String PASSWORD = "shop-password";
     private static final String REFERRAL = "0123456789abcdef0123456789abcdef";
 
     @Mock
-    private PhoneOtpService phoneOtpService;
+    private AccountService accounts;
 
     @Mock
     private AuthenticationManager authenticationManager;
@@ -72,150 +68,114 @@ class AuthApiControllerTest {
     }
 
     @Test
-    void requiresAnExplicitRoleBeforeSendingACode() {
-        ResponseEntity<?> result = requestCode(null, null);
+    void signingUpCreatesTheAccountAndSignsItIn() {
+        when(accounts.register(PHONE, PASSWORD)).thenReturn(new ShopUser(PHONE, UserRole.MECHANIC));
 
-        assertEquals(HttpStatus.BAD_REQUEST, result.getStatusCode());
-        verify(phoneOtpService, never()).requestCode(anyString());
-    }
+        ResponseEntity<?> result = signUp("90000 00001", null);
 
-    @Test
-    void rejectsAnInvalidPhoneNumber() {
-        ResponseEntity<?> result = controller.requestOtp(
-                new AuthApiController.OtpRequest("12345", UserRole.MECHANIC, null), request);
-
-        assertEquals(HttpStatus.BAD_REQUEST, result.getStatusCode());
-        verify(phoneOtpService, never()).requestCode(anyString());
-    }
-
-    @Test
-    void rejectsAMalformedInvitationCode() {
-        ResponseEntity<?> result = requestCode(UserRole.MECHANIC, "not-a-code");
-
-        assertEquals(HttpStatus.BAD_REQUEST, result.getStatusCode());
-        assertEquals(List.of("referral.invalid"), ((ApiError) result.getBody()).errors());
-        verify(phoneOtpService, never()).requestCode(anyString());
-    }
-
-    @Test
-    void reportsAFailureToSendTheCode() {
-        doThrow(new OtpAuthenticationException("We could not send a code."))
-                .when(phoneOtpService).requestCode(PHONE);
-
-        ResponseEntity<?> result = requestCode(UserRole.MECHANIC, null);
-
-        assertEquals(HttpStatus.BAD_REQUEST, result.getStatusCode());
-        assertEquals("We could not send a code.", ((ApiError) result.getBody()).message());
-    }
-
-    @Test
-    void refusesToVerifyWithoutARequestedCode() {
-        assertEquals(HttpStatus.BAD_REQUEST, verifyCode("123456").getStatusCode());
-        verify(authenticationManager, never()).authenticate(any());
-    }
-
-    @Test
-    void refusesACodeThatIsNotSixDigits() {
-        requestCode(UserRole.MECHANIC, null);
-
-        assertEquals(HttpStatus.BAD_REQUEST, verifyCode("12ab").getStatusCode());
-        verify(authenticationManager, never()).authenticate(any());
-    }
-
-    @Test
-    void keepsThePendingSignInAfterAWrongCode() {
-        requestCode(UserRole.MECHANIC, null);
-        when(authenticationManager.authenticate(any(PhoneOtpAuthenticationToken.class)))
-                .thenThrow(new BadCredentialsException("That code is not correct."));
-
-        assertEquals(HttpStatus.UNAUTHORIZED, verifyCode("000000").getStatusCode());
-        assertNotNull(request.getSession().getAttribute("apiPendingPhone"));
-        verify(securityContextRepository, never()).saveContext(any(), any(), any());
-    }
-
-    @Test
-    void doesNotSignInWhenTheAccountDoesNotMatchTheChosenRole() {
-        requestCode(UserRole.ADMIN, null);
-        when(authenticationManager.authenticate(any(PhoneOtpAuthenticationToken.class)))
-                .thenThrow(new LoginRoleMismatchException());
-
-        assertRoleMismatch(verifyCode("123456"));
-    }
-
-    @Test
-    void doesNotSignInWhenTheReturnedPrincipalHasAnotherRole() {
-        requestCode(UserRole.ADMIN, null);
-        authenticatesAs(new ShopPrincipal(UUID.randomUUID(), PHONE, UserRole.MECHANIC));
-
-        assertRoleMismatch(verifyCode("123456"));
-    }
-
-    @Test
-    void savesTheSecurityContextAfterAValidCode() {
-        requestCode(UserRole.MECHANIC, null);
-        authenticatesAs(new ShopPrincipal(UUID.randomUUID(), PHONE, UserRole.MECHANIC));
-
-        ResponseEntity<?> result = verifyCode("123456");
-
-        assertEquals(HttpStatus.OK, result.getStatusCode());
-        assertNull(((AuthApiController.CurrentUser) result.getBody()).referralResult());
-        assertNull(request.getSession().getAttribute("apiPendingPhone"));
+        assertEquals(HttpStatus.CREATED, result.getStatusCode());
+        assertEquals(UserRole.MECHANIC, ((AuthApiController.CurrentUser) result.getBody()).role());
+        assertNull(referralResult(result));
         verify(sessionAuthenticationStrategy).onAuthentication(any(), any(), any());
         verify(securityContextRepository).saveContext(any(), any(), any());
     }
 
     @Test
-    void creditsTheInvitationForANewMechanic() {
-        requestCode(UserRole.MECHANIC, REFERRAL.toUpperCase());
-        authenticatesAs(new ShopPrincipal(UUID.randomUUID(), PHONE, UserRole.MECHANIC, true));
-        when(referralService.recordVerifiedSignup(REFERRAL)).thenReturn(true);
-
-        assertEquals("credited", referralResult(verifyCode("123456")));
+    void signUpRejectsAnInvalidPhoneNumber() {
+        assertError(HttpStatus.BAD_REQUEST, "auth.phoneInvalid", signUp("12345", null));
+        verify(accounts, never()).register(anyString(), anyString());
     }
 
     @Test
-    void doesNotCreditAnInvitationForAnExistingAccount() {
-        requestCode(UserRole.MECHANIC, REFERRAL);
-        authenticatesAs(new ShopPrincipal(UUID.randomUUID(), PHONE, UserRole.MECHANIC));
+    void signUpRejectsAMalformedInvitationCode() {
+        assertError(HttpStatus.BAD_REQUEST, "referral.invalid", signUp(PHONE, "not-a-code"));
+        verify(accounts, never()).register(anyString(), anyString());
+    }
 
-        assertNull(referralResult(verifyCode("123456")));
+    @Test
+    void signUpExplainsAWeakPassword() {
+        when(accounts.register(PHONE, PASSWORD))
+                .thenThrow(new AccountService.InvalidPasswordException("auth.passwordTooShort"));
+
+        assertError(HttpStatus.BAD_REQUEST, "auth.passwordTooShort", signUp(PHONE, null));
+    }
+
+    @Test
+    void signUpReportsATakenNumberEvenWhenTwoArriveTogether() {
+        when(accounts.register(PHONE, PASSWORD))
+                .thenThrow(new AccountService.PhoneTakenException())
+                .thenThrow(new DataIntegrityViolationException("duplicate"));
+
+        assertError(HttpStatus.CONFLICT, "auth.phoneTaken", signUp(PHONE, null));
+        assertError(HttpStatus.CONFLICT, "auth.phoneTaken", signUp(PHONE, null));
+        verify(securityContextRepository, never()).saveContext(any(), any(), any());
+    }
+
+    @Test
+    void creditsTheInvitationForTheNewShop() {
+        when(accounts.register(PHONE, PASSWORD)).thenReturn(new ShopUser(PHONE, UserRole.MECHANIC));
+        when(referralService.recordVerifiedSignup(REFERRAL)).thenReturn(true);
+
+        assertEquals("credited", referralResult(signUp(PHONE, REFERRAL.toUpperCase())));
+    }
+
+    @Test
+    void staysSignedUpWhenTheInvitationCannotBeStored() {
+        when(accounts.register(PHONE, PASSWORD)).thenReturn(new ShopUser(PHONE, UserRole.MECHANIC));
+        when(referralService.recordVerifiedSignup(REFERRAL))
+                .thenThrow(new DataAccessResourceFailureException("database down"));
+
+        ResponseEntity<?> result = signUp(PHONE, REFERRAL);
+
+        assertEquals(HttpStatus.CREATED, result.getStatusCode());
+        assertEquals("error", referralResult(result));
+    }
+
+    @Test
+    void signsInWithAPassword() {
+        when(authenticationManager.authenticate(any()))
+                .thenReturn(PasswordAuthenticationProvider.signedIn(new ShopUser(PHONE, UserRole.ADMIN), false));
+
+        ResponseEntity<?> result = signIn(PHONE);
+
+        assertEquals(HttpStatus.OK, result.getStatusCode());
+        assertEquals(UserRole.ADMIN, ((AuthApiController.CurrentUser) result.getBody()).role());
+        verify(securityContextRepository).saveContext(any(), any(), any());
         verify(referralService, never()).recordVerifiedSignup(anyString());
     }
 
     @Test
-    void staysSignedInWhenTheInvitationCannotBeStored() {
-        requestCode(UserRole.MECHANIC, REFERRAL);
-        authenticatesAs(new ShopPrincipal(UUID.randomUUID(), PHONE, UserRole.MECHANIC, true));
-        when(referralService.recordVerifiedSignup(REFERRAL))
-                .thenThrow(new DataAccessResourceFailureException("database down"));
+    void doesNotSignInWithAWrongPassword() {
+        when(authenticationManager.authenticate(any())).thenThrow(new BadCredentialsException("no"));
 
-        ResponseEntity<?> result = verifyCode("123456");
-
-        assertEquals(HttpStatus.OK, result.getStatusCode());
-        assertEquals("error", referralResult(result));
-    }
-
-    private ResponseEntity<?> requestCode(UserRole role, String referralCode) {
-        return controller.requestOtp(new AuthApiController.OtpRequest(PHONE, role, referralCode), request);
-    }
-
-    private ResponseEntity<?> verifyCode(String code) {
-        return controller.verifyOtp(new AuthApiController.OtpVerification(code), request, response);
-    }
-
-    private void authenticatesAs(ShopPrincipal principal) {
-        Authentication authentication = mock(Authentication.class);
-        when(authentication.getPrincipal()).thenReturn(principal);
-        when(authenticationManager.authenticate(any(PhoneOtpAuthenticationToken.class)))
-                .thenReturn(authentication);
-    }
-
-    private void assertRoleMismatch(ResponseEntity<?> result) {
-        assertEquals(HttpStatus.UNAUTHORIZED, result.getStatusCode());
-        assertEquals(List.of("auth.roleMismatch"), ((ApiError) result.getBody()).errors());
-        assertNull(request.getSession().getAttribute("apiPendingRole"));
-        verify(sessionAuthenticationStrategy, never()).onAuthentication(any(), any(), any());
+        assertError(HttpStatus.UNAUTHORIZED, "auth.badCredentials", signIn(PHONE));
         verify(securityContextRepository, never()).saveContext(any(), any(), any());
+    }
+
+    @Test
+    void saysWhenThereHaveBeenTooManyAttempts() {
+        when(authenticationManager.authenticate(any())).thenThrow(new TooManyAttemptsException());
+
+        assertError(HttpStatus.TOO_MANY_REQUESTS, "auth.tooManyAttempts", signIn(PHONE));
+    }
+
+    @Test
+    void signInRejectsAnInvalidPhoneNumber() {
+        assertError(HttpStatus.BAD_REQUEST, "auth.phoneInvalid", signIn("abc"));
+        verify(authenticationManager, never()).authenticate(any());
+    }
+
+    private ResponseEntity<?> signUp(String phone, String referralCode) {
+        return controller.signUp(new AuthApiController.SignUpRequest(phone, PASSWORD, referralCode), request, response);
+    }
+
+    private ResponseEntity<?> signIn(String phone) {
+        return controller.signIn(new AuthApiController.SignInRequest(phone, PASSWORD), request, response);
+    }
+
+    private static void assertError(HttpStatus status, String code, ResponseEntity<?> result) {
+        assertEquals(status, result.getStatusCode());
+        assertEquals(List.of(code), ((ApiError) result.getBody()).errors());
     }
 
     private static String referralResult(ResponseEntity<?> result) {

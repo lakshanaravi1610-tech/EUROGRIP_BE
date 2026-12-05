@@ -58,7 +58,7 @@ Roll out region by region, with a named operations owner and support path for ea
 - **Active shop:** a mechanic account with a recorded sale or placed order in the latest 30-day period.
 - **Before vs. after joining:** compare tyre units and recorded profit in the 30 calendar days before and after the mechanic account was created. Only accounts with a full 30-day post-join window are included; accounts with no recorded sale contribute zero.
 - **Repeat-order shop:** a mechanic account with at least two orders to date.
-- **Recommendation count:** count a new mechanic account only after it completes verified OTP sign-up through another shop's invitation link. Opening or sharing a link does not count.
+- **Recommendation count:** count a new mechanic account created through another shop's invitation link. Phone numbers are not verified yet, so check them before paying for recommendations. Opening or sharing a link does not count.
 - **Economics:** calculate spend from finance-confirmed amounts. Do not treat allocated budget or points issued as cash spend.
 
 The admin Program Analytics page reports these shop, sales, subscription, repeat-order, referral, and cohort metrics. Before/after comparisons are descriptive, not proof that the app caused a sales change; seasonality, incomplete backfilled sales, and other commercial activity can affect the result.

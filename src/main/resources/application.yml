@@ -31,12 +31,12 @@ spring:
 app:
   supabase:
     url: ${SUPABASE_URL:}
-    anon-key: ${SUPABASE_ANON_KEY:}
     storage:
       bucket: ${SUPABASE_STORAGE_BUCKET:eurogrip-documents}
       service-role-key: ${SUPABASE_SERVICE_ROLE_KEY:}
   auth:
     admin-phones: ${EUROGRIP_ADMIN_PHONES:}
+    admin-password: ${EUROGRIP_ADMIN_PASSWORD:}
 server:
   compression:
     enabled: true

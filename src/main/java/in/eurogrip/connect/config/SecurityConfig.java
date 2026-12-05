@@ -1,12 +1,14 @@
 package in.eurogrip.connect.config;
 
-import in.eurogrip.connect.security.PhoneOtpAuthenticationProvider;
+import in.eurogrip.connect.security.PasswordAuthenticationProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
@@ -26,8 +28,8 @@ public class SecurityConfig {
                 .authenticationManager(authenticationManager)
                 .securityContext(context -> context.securityContextRepository(securityContextRepository))
                 .authorizeHttpRequests(authorize -> authorize
-                        .requestMatchers("/api/auth/csrf", "/api/auth/request-otp",
-                                "/api/auth/verify-otp", "/error").permitAll()
+                        .requestMatchers("/api/auth/csrf", "/api/auth/sign-up",
+                                "/api/auth/sign-in", "/error").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/vault/**").hasRole("MECHANIC")
                         .requestMatchers("/api/**").hasAnyRole("ADMIN", "MECHANIC")
@@ -43,8 +45,13 @@ public class SecurityConfig {
     }
 
     @Bean
-    AuthenticationManager authenticationManager(PhoneOtpAuthenticationProvider provider) {
+    AuthenticationManager authenticationManager(PasswordAuthenticationProvider provider) {
         return new ProviderManager(provider);
+    }
+
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
     }
 
     @Bean

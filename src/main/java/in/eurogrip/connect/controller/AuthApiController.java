@@ -1,17 +1,16 @@
 package in.eurogrip.connect.controller;
 
 import in.eurogrip.connect.dto.ApiError;
+import in.eurogrip.connect.entity.ShopUser;
 import in.eurogrip.connect.entity.UserRole;
-import in.eurogrip.connect.security.LoginRoleMismatchException;
-import in.eurogrip.connect.security.OtpAuthenticationException;
+import in.eurogrip.connect.security.PasswordAuthenticationProvider;
 import in.eurogrip.connect.security.PhoneNumberNormalizer;
-import in.eurogrip.connect.security.PhoneOtpAuthenticationToken;
 import in.eurogrip.connect.security.ShopPrincipal;
-import in.eurogrip.connect.service.PhoneOtpService;
+import in.eurogrip.connect.security.TooManyAttemptsException;
+import in.eurogrip.connect.service.AccountService;
 import in.eurogrip.connect.service.ShopReferralService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import jakarta.servlet.http.HttpSession;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -20,9 +19,11 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -38,41 +39,37 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** JSON sign-in endpoints for the frontend. */
+/** JSON sign-up and sign-in endpoints for the frontend. */
 @RestController
 @RequestMapping("/api/auth")
 public class AuthApiController {
 
-    private static final String PENDING_PHONE = "apiPendingPhone";
-    private static final String PENDING_ROLE = "apiPendingRole";
-    private static final String PENDING_REFERRAL = "apiPendingReferralCode";
-    private static final Pattern SIX_DIGIT_CODE = Pattern.compile("\\d{6}");
     private static final Pattern REFERRAL_CODE = Pattern.compile("[a-f0-9]{32}");
     private static final Logger LOGGER = LoggerFactory.getLogger(AuthApiController.class);
 
-    private final PhoneOtpService phoneOtpService;
+    private final AccountService accounts;
     private final AuthenticationManager authenticationManager;
     private final SecurityContextRepository securityContextRepository;
     private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
     private final ShopReferralService referralService;
 
     public AuthApiController(
-            PhoneOtpService phoneOtpService,
+            AccountService accounts,
             AuthenticationManager authenticationManager,
             SecurityContextRepository securityContextRepository,
             SessionAuthenticationStrategy sessionAuthenticationStrategy,
             ShopReferralService referralService) {
-        this.phoneOtpService = phoneOtpService;
+        this.accounts = accounts;
         this.authenticationManager = authenticationManager;
         this.securityContextRepository = securityContextRepository;
         this.sessionAuthenticationStrategy = sessionAuthenticationStrategy;
         this.referralService = referralService;
     }
 
-    public record OtpRequest(String phoneNumber, UserRole role, String referralCode) {
+    public record SignUpRequest(String phoneNumber, String password, String referralCode) {
     }
 
-    public record OtpVerification(String code) {
+    public record SignInRequest(String phoneNumber, String password) {
     }
 
     /** {@code referralResult} is only set by a sign-up that used an invitation link. */
@@ -87,11 +84,10 @@ public class AuthApiController {
         return Map.of("headerName", token.getHeaderName(), "token", token.getToken());
     }
 
-    @PostMapping("/request-otp")
-    public ResponseEntity<?> requestOtp(@RequestBody OtpRequest body, HttpServletRequest request) {
-        if (body.role() == null) {
-            return error(HttpStatus.BAD_REQUEST, "Choose a sign-in option.", "auth.chooseRole");
-        }
+    /** Creates a shop account and signs it in. */
+    @PostMapping("/sign-up")
+    public ResponseEntity<?> signUp(
+            @RequestBody SignUpRequest body, HttpServletRequest request, HttpServletResponse response) {
         String referralCode = null;
         if (body.referralCode() != null && !body.referralCode().isBlank()) {
             referralCode = body.referralCode().trim().toLowerCase(Locale.ROOT);
@@ -99,57 +95,43 @@ public class AuthApiController {
                 return error(HttpStatus.BAD_REQUEST, "This invitation link is not valid.", "referral.invalid");
             }
         }
+        ShopUser user;
+        try {
+            user = accounts.register(PhoneNumberNormalizer.normalizeIndianMobile(body.phoneNumber()), body.password());
+        } catch (AccountService.InvalidPasswordException exception) {
+            return error(HttpStatus.BAD_REQUEST, exception.getMessage(), exception.code());
+        } catch (IllegalArgumentException exception) {
+            return error(HttpStatus.BAD_REQUEST, exception.getMessage(), "auth.phoneInvalid");
+        } catch (AccountService.PhoneTakenException | DataIntegrityViolationException exception) {
+            // The second case is two sign-ups for one number arriving together.
+            return error(HttpStatus.CONFLICT, "This mobile number already has an account.", "auth.phoneTaken");
+        }
+        Authentication authentication = PasswordAuthenticationProvider.signedIn(user, true);
+        ShopPrincipal principal = startSession(authentication, request, response);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(CurrentUser.from(principal, creditReferral(principal, referralCode)));
+    }
+
+    @PostMapping("/sign-in")
+    public ResponseEntity<?> signIn(
+            @RequestBody SignInRequest body, HttpServletRequest request, HttpServletResponse response) {
         String phone;
         try {
             phone = PhoneNumberNormalizer.normalizeIndianMobile(body.phoneNumber());
-            phoneOtpService.requestCode(phone);
-        } catch (IllegalArgumentException | OtpAuthenticationException exception) {
-            return error(HttpStatus.BAD_REQUEST, exception.getMessage());
+        } catch (IllegalArgumentException exception) {
+            return error(HttpStatus.BAD_REQUEST, exception.getMessage(), "auth.phoneInvalid");
         }
-        HttpSession session = request.getSession(true);
-        session.setAttribute(PENDING_PHONE, phone);
-        session.setAttribute(PENDING_ROLE, body.role());
-        if (referralCode == null) {
-            session.removeAttribute(PENDING_REFERRAL);
-        } else {
-            session.setAttribute(PENDING_REFERRAL, referralCode);
-        }
-        return ResponseEntity.noContent().build();
-    }
-
-    @PostMapping("/verify-otp")
-    public ResponseEntity<?> verifyOtp(
-            @RequestBody OtpVerification body, HttpServletRequest request, HttpServletResponse response) {
-        HttpSession session = request.getSession(false);
-        String phone = session == null ? null : (String) session.getAttribute(PENDING_PHONE);
-        UserRole role = session == null ? null : (UserRole) session.getAttribute(PENDING_ROLE);
-        if (phone == null || role == null) {
-            return error(HttpStatus.BAD_REQUEST, "Your sign-in session expired. Request a new code.");
-        }
-        if (body.code() == null || !SIX_DIGIT_CODE.matcher(body.code()).matches()) {
-            return error(HttpStatus.BAD_REQUEST, "Enter the 6-digit code.");
-        }
-        String referralCode = (String) session.getAttribute(PENDING_REFERRAL);
         Authentication authentication;
         try {
             authentication = authenticationManager.authenticate(
-                    new PhoneOtpAuthenticationToken(phone, body.code(), role));
-        } catch (LoginRoleMismatchException exception) {
-            return roleMismatch(session);
+                    UsernamePasswordAuthenticationToken.unauthenticated(phone, body.password()));
+        } catch (TooManyAttemptsException exception) {
+            return error(HttpStatus.TOO_MANY_REQUESTS, exception.getMessage(), "auth.tooManyAttempts");
         } catch (AuthenticationException exception) {
-            return error(HttpStatus.UNAUTHORIZED, exception.getMessage());
+            return error(HttpStatus.UNAUTHORIZED, "The mobile number or password is not correct.",
+                    "auth.badCredentials");
         }
-        ShopPrincipal principal = (ShopPrincipal) authentication.getPrincipal();
-        if (principal.role() != role) {
-            return roleMismatch(session);
-        }
-        clearPendingLogin(session);
-        sessionAuthenticationStrategy.onAuthentication(authentication, request, response);
-        SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(authentication);
-        SecurityContextHolder.setContext(context);
-        securityContextRepository.saveContext(context, request, response);
-        return ResponseEntity.ok(CurrentUser.from(principal, creditReferral(principal, referralCode)));
+        return ResponseEntity.ok(CurrentUser.from(startSession(authentication, request, response), null));
     }
 
     @GetMapping("/me")
@@ -164,28 +146,27 @@ public class AuthApiController {
         return ResponseEntity.noContent().build();
     }
 
-    /** A referral that cannot be stored must not undo a successful sign-in. */
+    private ShopPrincipal startSession(
+            Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
+        sessionAuthenticationStrategy.onAuthentication(authentication, request, response);
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(authentication);
+        SecurityContextHolder.setContext(context);
+        securityContextRepository.saveContext(context, request, response);
+        return (ShopPrincipal) authentication.getPrincipal();
+    }
+
+    /** A referral that cannot be stored must not undo a successful sign-up. */
     private String creditReferral(ShopPrincipal principal, String referralCode) {
-        if (!principal.newlyRegistered() || principal.role() != UserRole.MECHANIC || referralCode == null) {
+        if (referralCode == null) {
             return null;
         }
         try {
             return referralService.recordVerifiedSignup(referralCode) ? "credited" : "notRecorded";
         } catch (DataAccessException exception) {
-            LOGGER.error("Could not record a referral after a verified sign-up.", exception);
+            LOGGER.error("Could not record a referral after a sign-up.", exception);
             return "error";
         }
-    }
-
-    private static ResponseEntity<ApiError> roleMismatch(HttpSession session) {
-        clearPendingLogin(session);
-        return error(HttpStatus.UNAUTHORIZED, new LoginRoleMismatchException().getMessage(), "auth.roleMismatch");
-    }
-
-    private static void clearPendingLogin(HttpSession session) {
-        session.removeAttribute(PENDING_PHONE);
-        session.removeAttribute(PENDING_ROLE);
-        session.removeAttribute(PENDING_REFERRAL);
     }
 
     private static ResponseEntity<ApiError> error(HttpStatus status, String message, String... codes) {

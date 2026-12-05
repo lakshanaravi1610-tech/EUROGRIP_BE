@@ -1,5 +1,7 @@
 package in.eurogrip.connect.controller;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -9,8 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import in.eurogrip.connect.config.SecurityConfig;
-import in.eurogrip.connect.security.PhoneOtpAuthenticationProvider;
-import in.eurogrip.connect.service.PhoneOtpService;
+import in.eurogrip.connect.security.PasswordAuthenticationProvider;
+import in.eurogrip.connect.service.AccountService;
 import in.eurogrip.connect.service.ShopProfileService;
 import in.eurogrip.connect.service.ShopReferralService;
 import org.junit.jupiter.api.Test;
@@ -19,22 +21,23 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = {AuthApiController.class, ShopProfileApiController.class})
 @Import(SecurityConfig.class)
 class ApiSecurityTest {
 
-    private static final String SIGN_IN = "{\"phoneNumber\":\"9876543210\",\"role\":\"MECHANIC\"}";
+    private static final String SIGN_IN = "{\"phoneNumber\":\"9876543210\",\"password\":\"shop-password\"}";
 
     @Autowired
     private MockMvc mvc;
 
     @MockBean
-    private PhoneOtpService phoneOtpService;
+    private AccountService accountService;
 
     @MockBean
-    private PhoneOtpAuthenticationProvider authenticationProvider;
+    private PasswordAuthenticationProvider authenticationProvider;
 
     @MockBean
     private ShopReferralService referralService;
@@ -43,17 +46,23 @@ class ApiSecurityTest {
     private ShopProfileService shopProfileService;
 
     @Test
-    void signedOutVisitorsCanGetACsrfTokenAndRequestACode() throws Exception {
+    void signedOutVisitorsCanGetACsrfTokenAndTrySigningIn() throws Exception {
+        when(authenticationProvider.supports(any())).thenReturn(true);
+        when(authenticationProvider.authenticate(any())).thenThrow(new BadCredentialsException("no"));
+
         mvc.perform(get("/api/auth/csrf")).andExpect(status().isOk()).andExpect(jsonPath("$.token").exists());
-        mvc.perform(post("/api/auth/request-otp").with(csrf())
+        mvc.perform(post("/api/auth/sign-in").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(SIGN_IN))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errors[0]").value("auth.badCredentials"));
     }
 
     @Test
     void postingWithoutACsrfTokenIsRefused() throws Exception {
-        mvc.perform(post("/api/auth/request-otp").contentType(MediaType.APPLICATION_JSON).content(SIGN_IN))
-                .andExpect(status().is4xxClientError());
+        for (String path : new String[] {"/api/auth/sign-in", "/api/auth/sign-up"}) {
+            mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(SIGN_IN))
+                    .andExpect(status().is4xxClientError());
+        }
         mvc.perform(put("/api/shop-profile").with(user("shop").roles("MECHANIC"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Shop\"}"))
                 .andExpect(status().isForbidden());
